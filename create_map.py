@@ -1,8 +1,11 @@
-from pydantic import BaseModel, Field, model_validator, ValidationError
+from pydantic import BaseModel, Field, model_validator, ValidationError, PrivateAttr
 from typing_extensions import Self
 from typing import Any
 from enum import Enum
 from read_from_file import read_map
+from drone_factory import Drone, DroneFactory
+from basic_inheritance import Flyin
+import copy
 
 class Zone(str, Enum):
     normal = 'normal'
@@ -11,37 +14,66 @@ class Zone(str, Enum):
     priority = 'priority'
 
 
-class Hub(BaseModel):
+class Hub(BaseModel, Flyin):
     name: str = Field(min_length=1, max_length=20)
-    x: int = Field(ge=0)
-    y: int = Field(ge=0)
-    color: str = ''
+    x: int
+    y: int
+    color: str = Field(min_length=1, default='')
     zone: Zone = Zone.normal
-    max_drones: int = 1
+    max_drones: int = Field(ge=1, default=1)
+
+    @model_validator(mode='after')
+    def validate_hub_rules(self) -> Self:
+        if "-" in self.name:
+            raise ValueError("Name cannot contain hyphens ('-')")
+        return self
 
 
 class Connection(BaseModel):
     hub1: Hub | str
     hub2: Hub | str
-    max_link_capacity: int = 1
-
-    @model_validator(mode='before')
-    @classmethod
-    def connection_split(cls, data: str) -> str:
-        if isinstance(data, str):
-            connection = data.split('-')
-            if len(connection) != 2:
-                raise ValueError("Connection must contain 2 hubs")
-            return {"hub1": connection[0], "hub2": connection[1]}
-        return data
+    max_link_capacity: int = Field(ge=1, default=1)
 
 
 class Map(BaseModel):
     nb_drones: int = Field(ge=1)
     start_hub: Hub
     end_hub: Hub
-    hubs: list[Hub]
-    connections: list[Connection]
+    hubs: list[Hub] = []
+    connections: list[Connection] = []
+    _drones: list[Drone] = PrivateAttr(default_factory=list)
+
+    @model_validator(mode='after')
+    def validate_hub_duplicates(self) -> Self:
+        hub_names = [hub.name for hub in self.hubs]
+        hub_names.append(self.start_hub.name)
+        hub_names.append(self.end_hub.name)
+        hub_coors = [(hub.x, hub.y) for hub in self.hubs]
+        hub_coors.append((self.start_hub.x, self.start_hub.y))
+        hub_coors.append((self.end_hub.x, self.end_hub.y))
+        while hub_names:
+            name = hub_names.pop()
+            if name in hub_names:
+                raise ValueError(f"Hub duplicate name found ({name})")
+        while hub_coors:
+            coor = hub_coors.pop()
+            if coor in hub_coors:
+                raise ValueError(f"Hub duplicate coordinates found {coor}")
+        return self
+
+    @model_validator(mode='after')
+    def validate_connection_duplicates(self) -> Self:
+        sets = []
+        for conn in self.connections:
+            if conn.hub1 == conn.hub2:
+                raise ValueError("Invalid connection: Hub cannot be connected with itself.")
+            s = set([conn.hub1, conn.hub2])
+            sets.append(s)
+        while sets:
+            s = sets.pop()
+            if s in sets:
+                raise ValueError(f"Connection duplicate caught: {s}")
+        return self
 
     @model_validator(mode='after')
     def validate_connection_hubs(self) -> Self:
@@ -59,8 +91,29 @@ class Map(BaseModel):
                 conn.hub2 = hub_map[conn.hub2]
         return self
 
+    @model_validator(mode='after')
+    def _initialize_drones(self) -> Self:
+        self._drones = DroneFactory.create_drones(self.nb_drones, self.start_hub.x, self.start_hub.y, self.start_hub.name)
+        return self
 
-def create_map(file: str) -> dict[str, Any] | None:
+    @model_validator(mode='after')
+    def max_drones_hubs(self) -> Self:
+        self.end_hub.max_drones = self.nb_drones
+        self.start_hub.max_drones = self.nb_drones
+        return self
+
+    def get_all_hubs(self) -> list[Hub]:
+        all_hubs = self.hubs + [self.start_hub, self.end_hub]
+        return copy.deepcopy(all_hubs)
+
+    def get_all_drones(self) -> list[Drone]:
+        return copy.deepcopy(self._drones)
+
+    def get_simple_connections(self) -> list[tuple[str, str]]:
+        return [(conn.hub1.name, conn.hub2.name) for conn in self.connections]
+
+
+def create_map(file: str) -> Map | None:
     """
     Reads from a file given as an argument and returns fully validated
     dictionary of drone network parameters.\n
@@ -68,8 +121,8 @@ def create_map(file: str) -> dict[str, Any] | None:
     """
     try:
         data = read_map(file)
-        configuration = Map(**data).model_dump()
-        return configuration
+        map = Map(**data)
+        return map
     except ValidationError as e:
         error_count = e.error_count()
         plural = "error" if error_count == 1 else "errors"
