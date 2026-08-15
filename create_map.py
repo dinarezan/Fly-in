@@ -21,6 +21,7 @@ class Hub(BaseModel, Flyin):
     color: str = Field(min_length=1, default='')
     zone: Zone = Zone.normal
     max_drones: int = Field(ge=1, default=1)
+    occupied: int = PrivateAttr(default=0)
 
     @model_validator(mode='after')
     def validate_hub_rules(self) -> Self:
@@ -28,11 +29,25 @@ class Hub(BaseModel, Flyin):
             raise ValueError("Name cannot contain hyphens ('-')")
         return self
 
+    @model_validator(mode='after')
+    def set_neighbours(self) -> Self:
+        self.neighbours: list[Hub] = []
+
+    def get_hub_capacity(self) -> int:
+            return self.max_drones - self.occupied
+
 
 class Connection(BaseModel):
     hub1: Hub | str
     hub2: Hub | str
     max_link_capacity: int = Field(ge=1, default=1)
+    occupied: int = PrivateAttr(default=0)
+
+    def occupy(self) -> None:
+        self.occupied += 1
+
+    def get_conn_capacity(self) -> int:
+        return self.max_link_capacity - self.occupied
 
 
 class Map(BaseModel):
@@ -102,15 +117,37 @@ class Map(BaseModel):
         self.start_hub.max_drones = self.nb_drones
         return self
 
-    def get_all_hubs(self) -> list[Hub]:
+    @model_validator(mode='after')
+    def find_neighbours(self) -> Self:
+        for hub in (self.hubs + [self.start_hub, self.end_hub]):
+            for conn in self.connections:
+                if conn.hub1.name == hub.name:
+                    hub.neighbours.append(conn.hub2)
+                elif conn.hub2.name == hub.name:
+                    hub.neighbours.append(conn.hub1)
+                else:
+                    continue
+
+    def copy_all_hubs(self) -> list[Hub]:
         all_hubs = self.hubs + [self.start_hub, self.end_hub]
         return copy.deepcopy(all_hubs)
 
-    def get_all_drones(self) -> list[Drone]:
+    def copy_all_drones(self) -> list[Drone]:
         return copy.deepcopy(self._drones)
 
-    def get_simple_connections(self) -> list[tuple[str, str]]:
-        return [(conn.hub1.name, conn.hub2.name) for conn in self.connections]
+    def bfs_max_flow(self) -> list[Hub]:
+        visited = []
+        visited.append([self.start_hub])
+        path = []
+        while visited:
+            path = visited.pop(0)
+            current = path[-1]
+            if current.name == self.end_hub.name:
+                return path
+            for neighbour in current.neighbours:
+                new_path = list(path)
+                new_path.append(neighbour)
+                visited.append(new_path)
 
 
 def create_map(file: str) -> Map | None:
