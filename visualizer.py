@@ -5,40 +5,49 @@ from collections.abc import Callable
 
 
 class Visualizer:
-    def __init__(self, map: Map, simulation_generator: Callable) -> None:
+    def __init__(self, map: Map) -> None:
         self.hubs: list[Hub] = map.copy_all_hubs()
         self.drones: list[Drone] = map.copy_all_drones()
         self.connections: list[Connection] = map.connections
 
-        self.sim_gen: Callable = simulation_generator
+        self.sim_gen: Callable = map.simulation_generator()
         self.anim_progress: float = 1.0
         self.move_duration: int = 1000
 
-    def scale_coords(self, screen_w: int = 800, screen_h: int = 600, padding: int = 50) -> None:
-        min_x = min([hub.x for hub in self.hubs])
-        max_x = max([hub.x for hub in self.hubs])
-        min_y = min([hub.y for hub in self.hubs])
-        max_y = max([hub.y for hub in self.hubs])
-        delta_x = max_x - min_x
-        delta_y = max_y - min_y
-        # Process hubs
-        for hub in self.hubs:
-            scaled_x = int(screen_w / 2 if delta_x == 0 else padding + (hub.x - min_x) / delta_x * (screen_w - 2 * padding))
-            scaled_y = int(screen_h / 2 if delta_y == 0 else padding + (hub.y - min_y) / delta_y * (screen_h - 2 * padding))
-            hub.set_position(scaled_x, scaled_y)
-        # Process drones
-        for drone in self.drones:
-            scaled_x = int(screen_w / 2 if delta_x == 0 else padding + (drone.x - min_x) / delta_x * (screen_w - 2 * padding))
-            scaled_y = int(screen_h / 2 if delta_y == 0 else padding + (drone.y - min_y) / delta_y * (screen_h - 2 * padding))
-            drone.set_position(scaled_x, scaled_y)
+        # 1. Store initial unscaled map bounds ONCE before mutating hubs
+        self.min_x = min(hub.x for hub in self.hubs)
+        self.max_x = max(hub.x for hub in self.hubs)
+        self.min_y = min(hub.y for hub in self.hubs)
+        self.max_y = max(hub.y for hub in self.hubs)
 
+        # 2. Scale hubs ONCE
+        self.scale_hubs()
+
+    def map_to_screen(self, x: float, y: float, screen_w: int = 800, screen_h: int = 600, padding: int = 60) -> tuple[int, int]:
+        """Converts raw map (x, y) to screen pixels using cached bounds."""
+        delta_x = self.max_x - self.min_x if self.max_x != self.min_x else 1
+        delta_y = self.max_y - self.min_y if self.max_y != self.min_y else 1
+
+        scaled_x = int(padding + (x - self.min_x) / delta_x * (screen_w - 2 * padding))
+        scaled_y = int(padding + (y - self.min_y) / delta_y * (screen_h - 2 * padding))
+        return scaled_x, scaled_y
+
+    def scale_hubs(self, screen_w: int = 800, screen_h: int = 600, padding: int = 60) -> None:
+        for hub in self.hubs:
+            sx, sy = self.map_to_screen(hub.x, hub.y, screen_w, screen_h, padding)
+            hub.set_position(sx, sy)
+
+        hub_map = {hub.name: hub for hub in self.hubs}
+        for conn in self.connections:
+            conn.hub1 = hub_map[conn.hub1.name]
+            conn.hub2 = hub_map[conn.hub2.name]
 
     def render(self) -> None:
         pg.init()
         screen = pg.display.set_mode((800, 600))
         pg.display.set_caption("Fly-in Visualizer")
+        font = pg.font.SysFont("Arial", 14)
         clock = pg.time.Clock()
-        self.scale_coords()
 
         NEXT_TURN = pg.USEREVENT + 1
         pg.time.set_timer(NEXT_TURN, self.move_duration)
@@ -51,36 +60,54 @@ class Visualizer:
                     running = False
                 elif event.type == NEXT_TURN:
                     try:
-                        self.drones = next(self.sim_gen())
+                        self.drones = next(self.sim_gen)
                         self.anim_progress = 0.0
                     except StopIteration:
                         print("Simulation complete!")
+                        return
 
             if self.anim_progress < 1.0:
                 self.anim_progress += dt / self.move_duration
                 self.anim_progress = min(1.0, self.anim_progress)
-            # Screen fill
+
             screen.fill('black')
-            # Draw connections
+
+            # 1. Draw connections
             for conn in self.connections:
                 pg.draw.line(screen, 'white', conn.hub1.get_position(), conn.hub2.get_position(), 2)
-            # Draw hubs
+                label = font.render(str(conn.max_link_capacity), True, 'white')
+                mid_x = (conn.hub1.x + conn.hub2.x) / 2
+                mid_y = (conn.hub1.y + conn.hub2.y) / 2
+                screen.blit(label, (mid_x + 20, mid_y - 20))
+
+            # 2. Draw hubs
             for hub in self.hubs:
-                pg.draw.circle(screen, hub.color, hub.get_position(), 18)
-            # Draw moving drones
+                hx, hy = hub.get_position()
+                pg.draw.circle(screen, hub.color, (hx, hy), 18)
+                label = font.render(hub.name, True, 'white')
+                screen.blit(label, (hx + 20, hy - 20))
+                capacity = font.render(str(hub.max_drones), True, 'white')
+                screen.blit(capacity, (hx, hy))
+
+            # 3. Draw moving drones
             for drone in self.drones:
-                start_x, start_y = drone.get_position()
-                end_x, end_y = drone.get_next_position()
+                raw_start_x, raw_start_y = drone.get_position()
+                raw_end_x, raw_end_y = drone.get_next_position()
+
+                start_x, start_y = self.map_to_screen(raw_start_x, raw_start_y)
+                end_x, end_y = self.map_to_screen(raw_end_x, raw_end_y)
+
                 curr_x = int(start_x + (end_x - start_x) * self.anim_progress)
                 curr_y = int(start_y + (end_y - start_y) * self.anim_progress)
-                pg.draw.circle(screen, 'yellow', (curr_x, curr_y), 18, 2)
+
+                pg.draw.circle(screen, 'purple', (curr_x, curr_y), 10, 2)
 
             pg.display.flip()
         pg.quit()
 
 
 if __name__ == "__main__":
-    map = create_map('maps/easy/02_simple_fork.txt')
+    map = create_map('maps/hard/01_maze_nightmare.txt')
     if map:
         visualizer = Visualizer(map)
         visualizer.render()

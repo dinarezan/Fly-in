@@ -21,7 +21,9 @@ class Hub(BaseModel, Flyin):
     color: str = Field(min_length=1, default='')
     zone: Zone = Zone.normal
     max_drones: int = Field(ge=1, default=1)
-    occupied: int = PrivateAttr(default=0)
+    _occupied: int = PrivateAttr(default=0)
+    _neighbours: list[Any] = PrivateAttr(default=[])
+    _drones_present: list[Drone] = PrivateAttr(default=[])
 
     @model_validator(mode='after')
     def validate_hub_rules(self) -> Self:
@@ -29,25 +31,24 @@ class Hub(BaseModel, Flyin):
             raise ValueError("Name cannot contain hyphens ('-')")
         return self
 
-    @model_validator(mode='after')
-    def set_neighbours(self) -> Self:
-        self.neighbours: list[Hub] = []
+    def occupy(self, n: int) -> None:
+        self._occupied += n
 
     def get_hub_capacity(self) -> int:
-            return self.max_drones - self.occupied
+            return self.max_drones - self._occupied
 
 
 class Connection(BaseModel):
     hub1: Hub | str
     hub2: Hub | str
     max_link_capacity: int = Field(ge=1, default=1)
-    occupied: int = PrivateAttr(default=0)
+    _occupied: int = PrivateAttr(default=0)
 
     def occupy(self) -> None:
         self.occupied += 1
 
     def get_conn_capacity(self) -> int:
-        return self.max_link_capacity - self.occupied
+        return self.max_link_capacity - self._occupied
 
 
 class Map(BaseModel):
@@ -109,6 +110,8 @@ class Map(BaseModel):
     @model_validator(mode='after')
     def _initialize_drones(self) -> Self:
         self._drones = DroneFactory.create_drones(self.nb_drones, self.start_hub.x, self.start_hub.y, self.start_hub.name)
+        self.start_hub.occupy(self.nb_drones)
+        self.start_hub._drones_present = self._drones.copy()
         return self
 
     @model_validator(mode='after')
@@ -122,11 +125,12 @@ class Map(BaseModel):
         for hub in (self.hubs + [self.start_hub, self.end_hub]):
             for conn in self.connections:
                 if conn.hub1.name == hub.name:
-                    hub.neighbours.append(conn.hub2)
+                    hub._neighbours.append(conn.hub2)
                 elif conn.hub2.name == hub.name:
-                    hub.neighbours.append(conn.hub1)
+                    hub._neighbours.append(conn.hub1)
                 else:
                     continue
+        return self
 
     def copy_all_hubs(self) -> list[Hub]:
         all_hubs = self.hubs + [self.start_hub, self.end_hub]
@@ -134,6 +138,12 @@ class Map(BaseModel):
 
     def copy_all_drones(self) -> list[Drone]:
         return copy.deepcopy(self._drones)
+
+    def update_drones_on_hubs(self) -> None:
+        for hub in self.hubs:
+            for drone in self._drones:
+                if drone.current_hub == hub.name:
+                    hub._drones_present.append(drone)
 
     def bfs_max_flow(self) -> list[Hub]:
         visited = []
@@ -144,10 +154,53 @@ class Map(BaseModel):
             current = path[-1]
             if current.name == self.end_hub.name:
                 return path
-            for neighbour in current.neighbours:
+            for neighbour in current._neighbours:
                 new_path = list(path)
                 new_path.append(neighbour)
                 visited.append(new_path)
+
+    def simulation_generator(self):
+
+        def get_connection_capacity(h1: Hub, h2: Hub) -> int:
+            for conn in self.connections:
+                if (conn.hub1.name == h1.name and conn.hub2.name == h2.name) \
+                    or (conn.hub2.name == h1.name and conn.hub1.name == h2.name):
+                    return conn.get_conn_capacity()
+
+        def send_drone(drone: Drone, previous_hub: Hub, hub: Hub) -> None:
+            next_x, next_y = hub.get_position()
+            drone.set_next_position(next_x, next_y)
+            drone.current_hub = hub.name
+            hub._drones_present.append(drone)
+            hub.occupy(1)
+            previous_hub.occupy(-1)
+
+        def single_turn_output() -> None:
+            s = ""
+            for drone in self._drones:
+                s = s + f"{drone.id}-{drone.current_hub} "
+            print(s)
+
+        path = self.bfs_max_flow()
+        while self.end_hub._occupied < self.nb_drones:
+            for drone in self._drones:
+                next_x, next_y = drone.get_next_position()
+                drone.set_position(next_x, next_y)
+
+            for i in range(len(path) -1, 0, -1):
+                hub = path[i]
+                previous_hub = path[i - 1]
+                # if hub has space, bring drones from previous hub to it
+                if previous_hub._occupied > 0 and hub.get_hub_capacity() > 0:
+                    flow = min(hub.get_hub_capacity(), get_connection_capacity(previous_hub, hub))
+                    j = 0
+                    while j < flow and previous_hub._drones_present:
+                        drone = previous_hub._drones_present.pop(0)
+                        send_drone(drone, previous_hub, hub)
+                        j += 1
+
+            single_turn_output()
+            yield self._drones
 
 
 def create_map(file: str) -> Map | None:
@@ -159,6 +212,9 @@ def create_map(file: str) -> Map | None:
     try:
         data = read_map(file)
         map = Map(**data)
+        path = map.bfs_max_flow()
+        for hub in path:
+            print(hub.name)
         return map
     except ValidationError as e:
         error_count = e.error_count()
@@ -178,4 +234,4 @@ def create_map(file: str) -> Map | None:
 
 
 if __name__ == "__main__":
-    print(create_map('maps/easy/03_basic_capacity.txt'))
+    create_map('maps/easy/03_basic_capacity.txt')
