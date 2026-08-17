@@ -3,18 +3,18 @@ from basic_inheritance import Flyin
 
 class Drone(Flyin):
     def __init__(self, x: int, y: int, i: int, start_name: str) -> None:
-        self.x: int = x
-        self.y: int = y
-        self.next_x: int = x
-        self.next_y: int = y
+        self.x: int | float = x
+        self.y: int | float = y
+        self.next_x: int | float = x
+        self.next_y: int | float = y
         self.id: str = f"D{i}"
         self.current_hub: str = start_name
 
-    def set_next_position(self, x: int, y: int) -> None:
+    def set_next_position(self, x: int | float, y: int | float) -> None:
         self.next_x = x
         self.next_y = y
 
-    def get_next_position(self) -> tuple[int, int]:
+    def get_next_position(self) -> tuple[int | float, int | float]:
         return (self.next_x, self.next_y)
 
     def set_current_hub(self, hub_name: str) -> None:
