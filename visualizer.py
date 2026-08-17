@@ -64,6 +64,7 @@ class Visualizer:
                         self.anim_progress = 0.0
                     except StopIteration:
                         print("Simulation complete!")
+                        pg.image.save(screen, "pygame.jpg")
                         return
 
             if self.anim_progress < 1.0:
@@ -107,7 +108,7 @@ class Visualizer:
 
 
 if __name__ == "__main__":
-    map = create_map('maps/hard/01_maze_nightmare.txt')
+    map = create_map('maps/easy/02_simple_fork.txt')
     if map:
         visualizer = Visualizer(map)
         visualizer.render()
