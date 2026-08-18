@@ -8,7 +8,7 @@ class Visualizer:
     def __init__(self, map: Map) -> None:
         self.hubs: list[Hub] = map.copy_all_hubs()
         self.drones: list[Drone] = map.copy_all_drones()
-        self.connections: list[Connection] = map.connections
+        self.connections: list[Connection] = map.copy_all_connections()
 
         self.sim_gen: Callable = map.simulation_generator()
         self.anim_progress: float = 1.0

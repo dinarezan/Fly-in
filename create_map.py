@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, model_validator, ValidationError, PrivateAttr
 from typing_extensions import Self
 from typing import Any
+from itertools import pairwise
 from enum import Enum
 from read_from_file import read_map
 from drone_factory import Drone, DroneFactory
@@ -149,6 +150,23 @@ class Map(BaseModel):
     def copy_all_drones(self) -> list[Drone]:
         return copy.deepcopy(self._drones)
 
+    def copy_all_connections(self) -> list[Connection]:
+        return copy.deepcopy(self.connections)
+
+    def sort_priority_paths(self, ps: list[list[Hub, Connection]]) -> list[list[Hub | Connection]]:
+
+        def check_priority_count(path: list[Hub | Connection]) -> int:
+            count = sum(1 for x in path if isinstance(x, Hub) and x.zone == Zone.priority)
+            return count
+
+        if len(ps) > 1:
+            for pi, pj in pairwise(ps):
+                if len(pi) == len(pj) and check_priority_count(pj) > check_priority_count(pi):
+                    taken = copy.deepcopy(pi)
+                    ps.remove(pi)
+                    ps.insert(ps.index(pj) + 1, taken)
+        return ps
+
     def BFS_all_paths(self) -> list[list[Hub | Connection]]:
         visited: list[list[Hub | Connection]] = []
         visited.append([self.start_hub])
@@ -157,12 +175,6 @@ class Map(BaseModel):
         while visited:
             path = visited.pop(0)
             current = path[-1]
-            if len(path) > 1 and isinstance(path[-2], Hub):
-                previous = path[-2]
-            elif len(path) > 2 and isinstance(path[-2], Connection):
-                previous = path[-3]
-            else:
-                previous = current
             # print("path: ", [p.name if hasattr(p, 'name') else f"{p.hub1.name}-{p.hub2.name}" for p in path])
 
             if hasattr(current, 'name') and current.name == self.end_hub.name:
@@ -179,7 +191,7 @@ class Map(BaseModel):
                 visited.append(new_path)
             else:
                 for neighbour in current._neighbours:
-                    if neighbour.name == previous.name:
+                    if any(neighbour.name == p.name for p in path if hasattr(p, 'name')):
                         continue
                     new_path = list(path)
                     if neighbour.zone == Zone.restricted:
@@ -195,6 +207,11 @@ class Map(BaseModel):
                     visited.append(new_path)
             # for vis in visited:
             #     print("visited:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in vis])
+        print("pre-sorted")
+        for path in valid_paths:
+            print("valid_path:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in path])
+        valid_paths = self.sort_priority_paths(valid_paths)
+        print("after sorting")
         for path in valid_paths:
             print("valid_path:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in path])
         return valid_paths
@@ -226,31 +243,43 @@ class Map(BaseModel):
             fd.write(f"{s}\n")
 
         paths = self.BFS_all_paths()
+        if not paths:
+            print("No valid path from start to end is found.")
+            return
         path = paths.pop(0)
         out = open("output.txt", 'w')
 
         while self.end_hub._occupied < self.nb_drones:
+            for drone in self._drones:
+                next_x, next_y = drone.get_next_position()
+                drone.set_position(next_x, next_y)
+            last_hubs: list[Hub | Connection] = []
             # for path in paths:
             for i in range(len(path) -1, 0, -1):
-                for drone in self._drones:
-                    next_x, next_y = drone.get_next_position()
-                    drone.set_position(next_x, next_y)
                 hub = path[i]
                 previous_hub = path[i - 1]
+                last_hubs.append(path[i])
                 # if hub has space, bring drones from previous hub to it
                 if previous_hub._occupied > 0 and hub.get_capacity() > 0:
                     if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
                         flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, hub))
                     elif isinstance(previous_hub, Connection):
-                        prev_prev_hub = path[i - 2]
-                        flow = min(hub.get_capacity(), get_connection_capacity(prev_prev_hub, hub))
-                    else:
+                        # print("prev_prev_hub:", prev_prev_hub.name)
+                        # print(f"previous_hub: {previous_hub.hub1.name}-{previous_hub.hub2.name}")
+                        # print("hub:", hub.name, "capacity:", hub.get_capacity())
+                        # print("connection capacity:", previous_hub.get_capacity())
+                        flow = hub.get_capacity()
+                        # print(flow)
+                    elif isinstance(hub, Connection):
                         next_hub = path[i + 1]
                         flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, next_hub))
+                    else:
+                        return
                     j = 0
                     while j < flow and previous_hub._drones_present:
                         drone = previous_hub._drones_present.pop(0)
                         send_drone(drone, previous_hub, hub)
+                        # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
                         j += 1
 
             single_turn_output(out)
