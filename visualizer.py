@@ -108,7 +108,7 @@ class Visualizer:
 
 
 if __name__ == "__main__":
-    map = create_map('maps/easy/02_simple_fork.txt')
+    map = create_map('maps/hard/02_capacity_hell.txt')
     if map:
         visualizer = Visualizer(map)
         visualizer.render()

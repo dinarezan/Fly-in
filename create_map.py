@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field, model_validator, ValidationError, PrivateAttr
 from typing_extensions import Self
 from typing import Any
-from itertools import pairwise
+from itertools import pairwise, zip_longest
 from enum import Enum
 from read_from_file import read_map
 from drone_factory import Drone, DroneFactory
@@ -246,41 +246,41 @@ class Map(BaseModel):
         if not paths:
             print("No valid path from start to end is found.")
             return
-        path = paths.pop(0)
+
         out = open("output.txt", 'w')
 
         while self.end_hub._occupied < self.nb_drones:
+            # Calculate max path length to know how many backward steps to take
+            max_len = max(len(path) for path in paths)
             for drone in self._drones:
                 next_x, next_y = drone.get_next_position()
                 drone.set_position(next_x, next_y)
-            last_hubs: list[Hub | Connection] = []
-            # for path in paths:
-            for i in range(len(path) -1, 0, -1):
-                hub = path[i]
-                previous_hub = path[i - 1]
-                last_hubs.append(path[i])
-                # if hub has space, bring drones from previous hub to it
-                if previous_hub._occupied > 0 and hub.get_capacity() > 0:
-                    if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
-                        flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, hub))
-                    elif isinstance(previous_hub, Connection):
-                        # print("prev_prev_hub:", prev_prev_hub.name)
-                        # print(f"previous_hub: {previous_hub.hub1.name}-{previous_hub.hub2.name}")
-                        # print("hub:", hub.name, "capacity:", hub.get_capacity())
-                        # print("connection capacity:", previous_hub.get_capacity())
-                        flow = hub.get_capacity()
-                        # print(flow)
-                    elif isinstance(hub, Connection):
-                        next_hub = path[i + 1]
-                        flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, next_hub))
-                    else:
-                        return
-                    j = 0
-                    while j < flow and previous_hub._drones_present:
-                        drone = previous_hub._drones_present.pop(0)
-                        send_drone(drone, previous_hub, hub)
-                        # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
-                        j += 1
+            # Step backward level-by-level (from index -1 down to -max_len)
+            for depth in range(1, max_len + 1):
+                for path in paths:
+                    # Calculate positive index corresponding to current backward depth
+                    idx = len(path) - depth
+                    if idx <= 0:
+                        continue
+                    hub = path[idx]
+                    previous_hub = path[idx - 1] if idx > 0 else self.start_hub
+                    next_hub = path[idx + 1] if idx < len(path) - 1 else self.end_hub
+                    # if hub has space, bring drones from previous hub to it
+                    if previous_hub._occupied > 0 and hub.get_capacity() > 0:
+                        if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
+                            flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, hub))
+                        elif isinstance(previous_hub, Connection):
+                            flow = hub.get_capacity()
+                        elif isinstance(hub, Connection):
+                            flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, next_hub))
+                        else:
+                            return
+                        j = 0
+                        while j < flow and previous_hub._drones_present:
+                            drone = previous_hub._drones_present.pop(0)
+                            send_drone(drone, previous_hub, hub)
+                            # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
+                            j += 1
 
             single_turn_output(out)
             yield self._drones
