@@ -205,11 +205,7 @@ class Map(BaseModel):
                     else:
                         new_path.append(neighbour)
                     visited.append(new_path)
-            # for vis in visited:
-            #     print("visited:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in vis])
-        print("pre-sorted")
-        for path in valid_paths:
-            print("valid_path:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in path])
+
         valid_paths = self.sort_priority_paths(valid_paths)
         print("after sorting")
         for path in valid_paths:
@@ -248,24 +244,53 @@ class Map(BaseModel):
             return
 
         out = open("output.txt", 'w')
+        max_len = max(len(path) for path in paths)
+        all_hubs = self.hubs + [self.start_hub, self.end_hub]
+
+        def snapshot_state() -> dict:
+            return {
+                'hubs': {id(h): (h._occupied, list(h._drones_present)) for h in all_hubs},
+                'conns': {id(c): (c._occupied, list(c._drones_present)) for c in self.connections},
+                'drones': {d.id: (d.x, d.y, d.next_x, d.next_y, d.current_hub) for d in self._drones},
+            }
+
+        def restore_state(snap: dict) -> None:
+            for h in all_hubs:
+                occupied, present = snap['hubs'][id(h)]
+                h._occupied = occupied
+                h._drones_present = list(present)
+            for c in self.connections:
+                occupied, present = snap['conns'][id(c)]
+                c._occupied = occupied
+                c._drones_present = list(present)
+            for d in self._drones:
+                x, y, next_x, next_y, hub_name = snap['drones'][d.id]
+                d.x, d.y, d.next_x, d.next_y, d.current_hub = x, y, next_x, next_y, hub_name
+
+        def set_drone_state(snap: dict) -> None:
+            for d in self._drones:
+                x, y, next_x, next_y, hub_name = snap['drones'][d.id]
+                d.x, d.y, d.next_x, d.next_y, d.current_hub = x, y, next_x, next_y, hub_name
+
+        # history[i] = full state snapshot after i committed turns (history[0] = initial state).
+        # frozen_ids = drone ids forced to skip movement for exactly the NEXT simulated turn.
+        history = [snapshot_state()]
+        frozen_ids: set[str] = set()
 
         while self.end_hub._occupied < self.nb_drones:
-            # Calculate max path length to know how many backward steps to take
-            max_len = max(len(path) for path in paths)
             for drone in self._drones:
                 next_x, next_y = drone.get_next_position()
                 drone.set_position(next_x, next_y)
-            # Step backward level-by-level (from index -1 down to -max_len)
+
+            # Backward tracking for all the hubs which share the same backward index on a individual path
             for depth in range(1, max_len + 1):
                 for path in paths:
-                    # Calculate positive index corresponding to current backward depth
                     idx = len(path) - depth
                     if idx <= 0:
                         continue
                     hub = path[idx]
-                    previous_hub = path[idx - 1] if idx > 0 else self.start_hub
+                    previous_hub = path[idx - 1]
                     next_hub = path[idx + 1] if idx < len(path) - 1 else self.end_hub
-                    # if hub has space, bring drones from previous hub to it
                     if previous_hub._occupied > 0 and hub.get_capacity() > 0:
                         if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
                             flow = min(hub.get_capacity(), get_connection_capacity(previous_hub, hub))
@@ -276,15 +301,42 @@ class Map(BaseModel):
                         else:
                             return
                         j = 0
-                        while j < flow and previous_hub._drones_present:
-                            drone = previous_hub._drones_present.pop(0)
+                        k = 0
+                        while j < flow and k < len(previous_hub._drones_present):
+                            drone = previous_hub._drones_present[k]
+                            if drone.id in frozen_ids:
+                                k += 1
+                                continue
+                            previous_hub._drones_present.pop(k)
                             send_drone(drone, previous_hub, hub)
-                            # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
                             j += 1
+            # a drone is "stuck" if it was already on a connection at the
+            # start of this turn and made no further progress this turn
+            stuck = []
+            for drone in self._drones:
+                if drone.id in frozen_ids:
+                    continue
+                # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
+                if drone.get_current_hub().find('-') != -1 and drone.get_position() == drone.get_next_position():
+                    stuck.append(drone.id)
 
+            if not stuck:
+                frozen_ids = set()
+                history.append(snapshot_state())
+            else:
+                print("waiting drones:", stuck)
+                if len(history) > 1:
+                    history.pop()
+                restore_state(history[-1])
+                frozen_ids = set(stuck)
+
+        for snap in history:
+            set_drone_state(snap)
             single_turn_output(out)
+            # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
             yield self._drones
         out.close()
+
 
 def create_map(file: str) -> Map | None:
     """

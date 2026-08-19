@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 
 class Visualizer:
-    def __init__(self, map: Map) -> None:
+    def __init__(self, map: Map, screen_w: int, screen_h: int) -> None:
         self.hubs: list[Hub] = map.copy_all_hubs()
         self.drones: list[Drone] = map.copy_all_drones()
         self.connections: list[Connection] = map.copy_all_connections()
@@ -15,15 +15,17 @@ class Visualizer:
         self.move_duration: int = 1000
 
         # 1. Store initial unscaled map bounds ONCE before mutating hubs
+        self.screen_w: int = screen_w
+        self.screen_h: int = screen_h
         self.min_x = min(hub.x for hub in self.hubs)
         self.max_x = max(hub.x for hub in self.hubs)
         self.min_y = min(hub.y for hub in self.hubs)
         self.max_y = max(hub.y for hub in self.hubs)
 
         # 2. Scale hubs ONCE
-        self.scale_hubs()
+        self.scale_hubs(screen_w, screen_h)
 
-    def map_to_screen(self, x: float, y: float, screen_w: int = 800, screen_h: int = 600, padding: int = 60) -> tuple[int, int]:
+    def map_to_screen(self, x: float, y: float, screen_w: int, screen_h: int, padding: int = 60) -> tuple[int, int]:
         """Converts raw map (x, y) to screen pixels using cached bounds."""
         delta_x = self.max_x - self.min_x if self.max_x != self.min_x else 1
         delta_y = self.max_y - self.min_y if self.max_y != self.min_y else 1
@@ -32,7 +34,7 @@ class Visualizer:
         scaled_y = int(padding + (y - self.min_y) / delta_y * (screen_h - 2 * padding))
         return scaled_x, scaled_y
 
-    def scale_hubs(self, screen_w: int = 800, screen_h: int = 600, padding: int = 60) -> None:
+    def scale_hubs(self, screen_w: int, screen_h: int, padding: int = 60) -> None:
         for hub in self.hubs:
             sx, sy = self.map_to_screen(hub.x, hub.y, screen_w, screen_h, padding)
             hub.set_position(sx, sy)
@@ -44,10 +46,12 @@ class Visualizer:
 
     def render(self) -> None:
         pg.init()
-        screen = pg.display.set_mode((800, 600))
+        screen = pg.display.set_mode((self.screen_w, self.screen_h))
+        # background = pg.image.load()
         pg.display.set_caption("Fly-in Visualizer")
         font = pg.font.SysFont("Arial", 14)
         clock = pg.time.Clock()
+
 
         NEXT_TURN = pg.USEREVENT + 1
         pg.time.set_timer(NEXT_TURN, self.move_duration)
@@ -95,8 +99,8 @@ class Visualizer:
                 raw_start_x, raw_start_y = drone.get_position()
                 raw_end_x, raw_end_y = drone.get_next_position()
 
-                start_x, start_y = self.map_to_screen(raw_start_x, raw_start_y)
-                end_x, end_y = self.map_to_screen(raw_end_x, raw_end_y)
+                start_x, start_y = self.map_to_screen(raw_start_x, raw_start_y, self.screen_w, self.screen_h)
+                end_x, end_y = self.map_to_screen(raw_end_x, raw_end_y, self.screen_w, self.screen_h)
 
                 curr_x = int(start_x + (end_x - start_x) * self.anim_progress)
                 curr_y = int(start_y + (end_y - start_y) * self.anim_progress)
@@ -108,9 +112,9 @@ class Visualizer:
 
 
 if __name__ == "__main__":
-    map = create_map('maps/hard/02_capacity_hell.txt')
+    map = create_map('maps/easy/deadlock_test.txt')
     if map:
-        visualizer = Visualizer(map)
+        visualizer = Visualizer(map, 1000, 800)
         visualizer.render()
     else:
         exit()

@@ -20,7 +20,7 @@ class Drone(Flyin):
     def set_current_hub(self, hub_name: str) -> None:
         self.current_hub = hub_name
 
-    def get_current_hub(self) -> None:
+    def get_current_hub(self) -> str:
         return self.current_hub
 
 
