@@ -3,4 +3,4 @@ maps/
 __pycache__/
 *.mypy_cache/
 *.txt
-*.jpg
+pygame.jpg

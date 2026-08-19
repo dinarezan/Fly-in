@@ -88,7 +88,17 @@ class Visualizer:
             # 2. Draw hubs
             for hub in self.hubs:
                 hx, hy = hub.get_position()
-                pg.draw.circle(screen, hub.color, (hx, hy), 18)
+                try:
+                    pg.draw.circle(screen, hub.color, (hx, hy), 18)
+                except:
+                    rainbow = pg.image.load('images/rainbow.jpg').convert_alpha()
+                    scaled_rainbow = pg.transform.scale(rainbow, (36, 36))
+                    mask = pg.Surface((36, 36), pg.SRCALPHA)
+                    mask.fill((0, 0, 0, 0))
+                    pg.draw.circle(mask, (255, 255, 255, 255), (18, 18), 18)
+                    scaled_rainbow.blit(mask, (0, 0), special_flags=pg.BLEND_RGB_MIN)
+                    image_rect = scaled_rainbow.get_rect(center=(hx, hy))
+                    screen.blit(scaled_rainbow, image_rect.topleft)
                 label = font.render(hub.name, True, 'white')
                 screen.blit(label, (hx + 20, hy - 20))
                 capacity = font.render(str(hub.max_drones), True, 'white')
@@ -112,9 +122,9 @@ class Visualizer:
 
 
 if __name__ == "__main__":
-    map = create_map('maps/easy/deadlock_test.txt')
+    map = create_map('maps/challenger/01_the_impossible_dream.txt')
     if map:
-        visualizer = Visualizer(map, 1000, 800)
+        visualizer = Visualizer(map, 2000, 1000)
         visualizer.render()
     else:
         exit()

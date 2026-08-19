@@ -158,14 +158,7 @@ class Map(BaseModel):
         def check_priority_count(path: list[Hub | Connection]) -> int:
             count = sum(1 for x in path if isinstance(x, Hub) and x.zone == Zone.priority)
             return count
-
-        if len(ps) > 1:
-            for pi, pj in pairwise(ps):
-                if len(pi) == len(pj) and check_priority_count(pj) > check_priority_count(pi):
-                    taken = copy.deepcopy(pi)
-                    ps.remove(pi)
-                    ps.insert(ps.index(pj) + 1, taken)
-        return ps
+        return sorted(ps, key=lambda path: (len(path), -check_priority_count(path)))
 
     def BFS_all_paths(self) -> list[list[Hub | Connection]]:
         visited: list[list[Hub | Connection]] = []
@@ -176,11 +169,11 @@ class Map(BaseModel):
             path = visited.pop(0)
             current = path[-1]
             # print("path: ", [p.name if hasattr(p, 'name') else f"{p.hub1.name}-{p.hub2.name}" for p in path])
-
             if hasattr(current, 'name') and current.name == self.end_hub.name:
                 valid_paths.append(path)
                 continue
-
+            if len(valid_paths) >= 10:
+                break
             if isinstance(current, Connection):
                 if any(current.hub1.name == item.name for item in path if hasattr(item, 'name')):
                     neighbour = current.hub2
@@ -206,6 +199,8 @@ class Map(BaseModel):
                         new_path.append(neighbour)
                     visited.append(new_path)
 
+        if len(valid_paths) > 5:
+            valid_paths = valid_paths[:5]
         valid_paths = self.sort_priority_paths(valid_paths)
         print("after sorting")
         for path in valid_paths:
@@ -329,7 +324,8 @@ class Map(BaseModel):
                     history.pop()
                 restore_state(history[-1])
                 frozen_ids = set(stuck)
-
+            # single_turn_output(out)
+            # yield self._drones
         for snap in history:
             set_drone_state(snap)
             single_turn_output(out)
