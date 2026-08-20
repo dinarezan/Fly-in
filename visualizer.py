@@ -117,11 +117,10 @@ class Visualizer:
 
                 curr_x = int(start_x + (end_x - start_x) * self.anim_progress)
                 curr_y = int(start_y + (end_y - start_y) * self.anim_progress)
-                
+
                 image_rect = self.drone_img.get_rect(center=(curr_x, curr_y))
                 screen.blit(self.drone_img, image_rect.topleft)
-
-                pg.draw.circle(screen, 'purple', (curr_x, curr_y), 30, 2)
+                pg.draw.circle(screen, 'purple', (curr_x, curr_y), 32, 2)
                 pg.draw.circle(screen, 'white', (curr_x, curr_y), 34, 2)
 
             main_display.blit(screen, offset)
