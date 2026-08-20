@@ -238,7 +238,6 @@ class Map(BaseModel):
             print("No valid path from start to end is found.")
             return
 
-        out = open("output.txt", 'w')
         max_len = max(len(path) for path in paths)
         all_hubs = self.hubs + [self.start_hub, self.end_hub]
 
@@ -277,14 +276,17 @@ class Map(BaseModel):
                 next_x, next_y = drone.get_next_position()
                 drone.set_position(next_x, next_y)
 
-            # Backward tracking for all the hubs which share the same backward index on a individual path
-            for depth in range(1, max_len + 1):
+            # Backward tracking for all the hubs which share the same index on a individual path
+            for depth in range(1, max_len):
                 for path in paths:
-                    idx = len(path) - depth
-                    if idx <= 0:
+                    idx = max_len - depth
+                    print(idx)
+                    if idx >= len(path):
                         continue
                     hub = path[idx]
                     previous_hub = path[idx - 1]
+                    print("hub:", hub.name if hasattr(hub, 'name') else f"{hub.hub1.name}-{hub.hub2.name}")
+                    print("previous_hub:", previous_hub.name if hasattr(previous_hub, 'name') else f"{previous_hub.hub1.name}-{previous_hub.hub2.name}")
                     next_hub = path[idx + 1] if idx < len(path) - 1 else self.end_hub
                     if previous_hub._occupied > 0 and hub.get_capacity() > 0:
                         if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
@@ -304,6 +306,7 @@ class Map(BaseModel):
                                 continue
                             previous_hub._drones_present.pop(k)
                             send_drone(drone, previous_hub, hub)
+                            print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
                             j += 1
             # a drone is "stuck" if it was already on a connection at the
             # start of this turn and made no further progress this turn
@@ -311,7 +314,7 @@ class Map(BaseModel):
             for drone in self._drones:
                 if drone.id in frozen_ids:
                     continue
-                # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
+                
                 if drone.get_current_hub().find('-') != -1 and drone.get_position() == drone.get_next_position():
                     stuck.append(drone.id)
 
@@ -324,8 +327,8 @@ class Map(BaseModel):
                     history.pop()
                 restore_state(history[-1])
                 frozen_ids = set(stuck)
-            # single_turn_output(out)
-            # yield self._drones
+
+        out = open("output.txt", 'w')
         for snap in history:
             set_drone_state(snap)
             single_turn_output(out)

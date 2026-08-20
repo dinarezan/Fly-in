@@ -69,13 +69,13 @@ class Visualizer:
                     except StopIteration:
                         print("Simulation complete!")
                         pg.image.save(screen, "pygame.jpg")
-                        return
+                        pg.time.set_timer(NEXT_TURN, 0)
 
             if self.anim_progress < 1.0:
                 self.anim_progress += dt / self.move_duration
                 self.anim_progress = min(1.0, self.anim_progress)
 
-            screen.fill('black')
+            screen.fill('gray20')
 
             # 1. Draw connections
             for conn in self.connections:
@@ -122,7 +122,7 @@ class Visualizer:
 
 
 if __name__ == "__main__":
-    map = create_map('maps/challenger/01_the_impossible_dream.txt')
+    map = create_map('maps/easy/02_simple_fork.txt')
     if map:
         visualizer = Visualizer(map, 2000, 1000)
         visualizer.render()
