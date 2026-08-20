@@ -9,6 +9,7 @@ class Drone(Flyin):
         self.next_y: int | float = y
         self.id: str = f"D{i}"
         self.current_hub: str = start_name
+        self.moved: bool = False
 
     def set_next_position(self, x: int | float, y: int | float) -> None:
         self.next_x = x

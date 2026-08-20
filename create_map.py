@@ -199,12 +199,9 @@ class Map(BaseModel):
                         new_path.append(neighbour)
                     visited.append(new_path)
 
-        if len(valid_paths) > 5:
-            valid_paths = valid_paths[:5]
         valid_paths = self.sort_priority_paths(valid_paths)
-        print("after sorting")
-        for path in valid_paths:
-            print("valid_path:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in path])
+        # for path in valid_paths:
+        #     print("valid_path:", [v.name if hasattr(v, 'name') else f"{v.hub1.name}-{v.hub2.name}" for v in path])
         return valid_paths
 
 
@@ -223,6 +220,7 @@ class Map(BaseModel):
                 drone.set_current_hub(hub.name)
             else:
                 drone.set_current_hub(f"{hub.hub1.name}-{hub.hub2.name}")
+            drone.moved = True
             hub._drones_present.append(drone)
             hub.occupy(1)
             previous_hub.occupy(-1)
@@ -275,18 +273,16 @@ class Map(BaseModel):
             for drone in self._drones:
                 next_x, next_y = drone.get_next_position()
                 drone.set_position(next_x, next_y)
+                drone.moved = False
 
             # Backward tracking for all the hubs which share the same index on a individual path
             for depth in range(1, max_len):
                 for path in paths:
                     idx = max_len - depth
-                    print(idx)
                     if idx >= len(path):
                         continue
                     hub = path[idx]
                     previous_hub = path[idx - 1]
-                    print("hub:", hub.name if hasattr(hub, 'name') else f"{hub.hub1.name}-{hub.hub2.name}")
-                    print("previous_hub:", previous_hub.name if hasattr(previous_hub, 'name') else f"{previous_hub.hub1.name}-{previous_hub.hub2.name}")
                     next_hub = path[idx + 1] if idx < len(path) - 1 else self.end_hub
                     if previous_hub._occupied > 0 and hub.get_capacity() > 0:
                         if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
@@ -301,12 +297,12 @@ class Map(BaseModel):
                         k = 0
                         while j < flow and k < len(previous_hub._drones_present):
                             drone = previous_hub._drones_present[k]
-                            if drone.id in frozen_ids:
+                            if drone.id in frozen_ids or drone.moved is True:
                                 k += 1
                                 continue
                             previous_hub._drones_present.pop(k)
                             send_drone(drone, previous_hub, hub)
-                            print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
+                            # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
                             j += 1
             # a drone is "stuck" if it was already on a connection at the
             # start of this turn and made no further progress this turn
@@ -314,7 +310,6 @@ class Map(BaseModel):
             for drone in self._drones:
                 if drone.id in frozen_ids:
                     continue
-                
                 if drone.get_current_hub().find('-') != -1 and drone.get_position() == drone.get_next_position():
                     stuck.append(drone.id)
 
@@ -322,7 +317,6 @@ class Map(BaseModel):
                 frozen_ids = set()
                 history.append(snapshot_state())
             else:
-                print("waiting drones:", stuck)
                 if len(history) > 1:
                     history.pop()
                 restore_state(history[-1])
@@ -332,7 +326,6 @@ class Map(BaseModel):
         for snap in history:
             set_drone_state(snap)
             single_turn_output(out)
-            # print(f"drone: {drone.id} position:{drone.current_hub} x:{drone.x} y:{drone.y} next_x:{drone.next_x} next_y:{drone.next_y}")
             yield self._drones
         out.close()
 

@@ -1,6 +1,5 @@
 import pygame as pg
 from create_map import create_map, Map, Hub, Connection, Drone
-from typing import Any
 from collections.abc import Callable
 
 
@@ -24,8 +23,10 @@ class Visualizer:
 
         # 2. Scale hubs ONCE
         self.scale_hubs(screen_w, screen_h)
+        self.drone_img = self.get_circular_image('images/drone.png', 30)
+        self.rainbow_img = self.get_circular_image('images/rainbow.jpg', 18)
 
-    def map_to_screen(self, x: float, y: float, screen_w: int, screen_h: int, padding: int = 60) -> tuple[int, int]:
+    def map_to_screen(self, x: float, y: float, screen_w: int, screen_h: int, padding: int = 100) -> tuple[int, int]:
         """Converts raw map (x, y) to screen pixels using cached bounds."""
         delta_x = self.max_x - self.min_x if self.max_x != self.min_x else 1
         delta_y = self.max_y - self.min_y if self.max_y != self.min_y else 1
@@ -34,7 +35,7 @@ class Visualizer:
         scaled_y = int(padding + (y - self.min_y) / delta_y * (screen_h - 2 * padding))
         return scaled_x, scaled_y
 
-    def scale_hubs(self, screen_w: int, screen_h: int, padding: int = 60) -> None:
+    def scale_hubs(self, screen_w: int, screen_h: int, padding: int = 100) -> None:
         for hub in self.hubs:
             sx, sy = self.map_to_screen(hub.x, hub.y, screen_w, screen_h, padding)
             hub.set_position(sx, sy)
@@ -44,14 +45,20 @@ class Visualizer:
             conn.hub1 = hub_map[conn.hub1.name]
             conn.hub2 = hub_map[conn.hub2.name]
 
-    def render(self) -> None:
-        pg.init()
-        screen = pg.display.set_mode((self.screen_w, self.screen_h))
-        # background = pg.image.load()
-        pg.display.set_caption("Fly-in Visualizer")
+    def get_circular_image(self, file_path: str, radius: int) -> pg.Surface:
+        img = pg.image.load(file_path).convert_alpha()
+        scaled_img = pg.transform.scale(img, (radius * 2, radius * 2))
+        mask = pg.Surface((radius * 2, radius * 2), pg.SRCALPHA)
+        mask.fill((0, 0, 0, 0))
+        pg.draw.circle(mask, (255, 255, 255, 255), (radius, radius), radius)
+        scaled_img.blit(mask, (0, 0), special_flags=pg.BLEND_RGB_MIN)
+        return scaled_img
+
+    def render(self, screen: pg.Surface, background: pg.Surface, offset: tuple[int, int]) -> None:
         font = pg.font.SysFont("Arial", 14)
         clock = pg.time.Clock()
 
+        main_display = pg.display.get_surface()
 
         NEXT_TURN = pg.USEREVENT + 1
         pg.time.set_timer(NEXT_TURN, self.move_duration)
@@ -61,7 +68,7 @@ class Visualizer:
             dt = clock.tick(60)
             for event in pg.event.get():
                 if event.type == pg.QUIT:
-                    running = False
+                    pg.quit()
                 elif event.type == NEXT_TURN:
                     try:
                         self.drones = next(self.sim_gen)
@@ -70,12 +77,13 @@ class Visualizer:
                         print("Simulation complete!")
                         pg.image.save(screen, "pygame.jpg")
                         pg.time.set_timer(NEXT_TURN, 0)
+                        running = False
 
             if self.anim_progress < 1.0:
                 self.anim_progress += dt / self.move_duration
                 self.anim_progress = min(1.0, self.anim_progress)
 
-            screen.fill('gray20')
+            screen.blit(background, (-300, 0))
 
             # 1. Draw connections
             for conn in self.connections:
@@ -89,20 +97,15 @@ class Visualizer:
             for hub in self.hubs:
                 hx, hy = hub.get_position()
                 try:
-                    pg.draw.circle(screen, hub.color, (hx, hy), 18)
+                    pg.draw.circle(screen, hub.color, (hx, hy), 22)
                 except:
-                    rainbow = pg.image.load('images/rainbow.jpg').convert_alpha()
-                    scaled_rainbow = pg.transform.scale(rainbow, (36, 36))
-                    mask = pg.Surface((36, 36), pg.SRCALPHA)
-                    mask.fill((0, 0, 0, 0))
-                    pg.draw.circle(mask, (255, 255, 255, 255), (18, 18), 18)
-                    scaled_rainbow.blit(mask, (0, 0), special_flags=pg.BLEND_RGB_MIN)
-                    image_rect = scaled_rainbow.get_rect(center=(hx, hy))
-                    screen.blit(scaled_rainbow, image_rect.topleft)
+                    image_rect = self.rainbow_img.get_rect(center=(hx, hy))
+                    screen.blit(self.rainbow_img, image_rect.topleft)
+                pg.draw.circle(screen, 'white', (hx, hy), 23, 2)
                 label = font.render(hub.name, True, 'white')
-                screen.blit(label, (hx + 20, hy - 20))
+                screen.blit(label, (hx + 22, hy - 22))
                 capacity = font.render(str(hub.max_drones), True, 'white')
-                screen.blit(capacity, (hx, hy))
+                screen.blit(capacity, (hx - 5, hy - 7))
 
             # 3. Draw moving drones
             for drone in self.drones:
@@ -114,17 +117,21 @@ class Visualizer:
 
                 curr_x = int(start_x + (end_x - start_x) * self.anim_progress)
                 curr_y = int(start_y + (end_y - start_y) * self.anim_progress)
+                
+                image_rect = self.drone_img.get_rect(center=(curr_x, curr_y))
+                screen.blit(self.drone_img, image_rect.topleft)
 
-                pg.draw.circle(screen, 'purple', (curr_x, curr_y), 10, 2)
+                pg.draw.circle(screen, 'purple', (curr_x, curr_y), 30, 2)
+                pg.draw.circle(screen, 'white', (curr_x, curr_y), 34, 2)
 
+            main_display.blit(screen, offset)
             pg.display.flip()
-        pg.quit()
 
 
 if __name__ == "__main__":
     map = create_map('maps/easy/02_simple_fork.txt')
     if map:
-        visualizer = Visualizer(map, 2000, 1000)
+        visualizer = Visualizer(map, 1950, 1000)
         visualizer.render()
     else:
         exit()
