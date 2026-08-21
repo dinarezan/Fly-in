@@ -261,6 +261,7 @@ class Map(BaseModel):
                     continue
                 s = s + f"{drone.id}-{drone.current_hub} "
             fd.write(f"{s}\n")
+            print(s)
 
         paths = self.BFS_all_paths()
         if not paths:

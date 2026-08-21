@@ -12,6 +12,7 @@ class StartMenu:
         pg.init()
 
         screen = pg.display.set_mode((2250, 1000))
+        pg.display.set_caption("Fly-in")
         font = pg.font.SysFont('Georgia', 22)
 
         background = pg.image.load('images/space_background.jpg').convert()
