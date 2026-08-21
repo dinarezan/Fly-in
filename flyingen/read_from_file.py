@@ -4,7 +4,7 @@ from typing import Any
 def read_hub_data(data: str) -> dict[str, Any]:
     lst = data.strip().split(' ')
     if not lst:
-            raise ValueError("Missing data for hub")
+        raise ValueError("Missing data for hub")
     if len(lst) < 3:
         raise ValueError("Hub definition is incomplete.")
     hub = {}
@@ -18,7 +18,8 @@ def read_hub_data(data: str) -> dict[str, Any]:
             spec = lst[i].split('=')
             if len(spec) != 2:
                 raise ValueError("Hub validation failed. "
-                                 "Additional specifications must be formatted: [<text>=<text>]")
+                                 "Additional specifications must be formatted:"
+                                 " [<text>=<text>]")
             hub[spec[0]] = spec[1]
     return hub
 
@@ -44,8 +45,8 @@ def read_connection_data(data: str) -> dict[str, str]:
 
 def read_map(file: str) -> dict[str, Any]:
     d: dict[str, Any] = {}
-    hubs:list[dict[str, str]] = []
-    conns: list[str] = []
+    hubs: list[dict[str, str]] = []
+    conns: list[dict[str, str]] = []
     with open(file, 'r') as f:
         line = f.readline()
         start_seen = False
@@ -56,18 +57,21 @@ def read_map(file: str) -> dict[str, Any]:
                 continue
             keyval = line.split(':')
             if len(keyval) != 2:
-                raise ValueError("Line must be formated the following way: <text>: <text>")
+                raise ValueError("Line must be formated the following way:"
+                                 " <text>: <text>")
             else:
                 if keyval[0].strip() == 'nb_drones':
                     d['nb_drones'] = keyval[1].strip()
                 elif keyval[0].strip() == 'start_hub':
                     if start_seen is True:
-                        raise ValueError("start_hub duplicate found in the configuration file.")
+                        raise ValueError("start_hub duplicate found in "
+                                         "the configuration file.")
                     d['start_hub'] = read_hub_data(keyval[1])
                     start_seen = True
                 elif keyval[0].strip() == 'end_hub':
                     if end_seen is True:
-                        raise ValueError("end_hub duplicate found in the configuration file.")
+                        raise ValueError("end_hub duplicate found in"
+                                         " the configuration file.")
                     d['end_hub'] = read_hub_data(keyval[1])
                     end_seen = True
                 elif keyval[0].strip() == 'hub':

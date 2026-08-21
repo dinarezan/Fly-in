@@ -1,4 +1,4 @@
-from basic_inheritance import Flyin
+from .basic_inheritance import Flyin
 
 
 class Drone(Flyin):
@@ -27,6 +27,8 @@ class Drone(Flyin):
 
 class DroneFactory:
     @staticmethod
-    def create_drones(n: int, start_x: int, start_y: int, start_name: str) -> list[Drone]:
-        drones = [Drone(start_x, start_y, i, start_name) for i in range(1, n + 1)]
+    def create_drones(n: int, start_x: int, start_y: int, start_name: str) \
+            -> list[Drone]:
+        drones = [Drone(start_x, start_y, i, start_name)
+                  for i in range(1, n + 1)]
         return drones
