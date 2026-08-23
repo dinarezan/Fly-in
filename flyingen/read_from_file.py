@@ -2,6 +2,9 @@ from typing import Any
 
 
 def read_hub_data(data: str) -> dict[str, Any]:
+    """Processes hub data from a string. Returns its name, coordinates and
+    metadata in a dictinary.
+    Raises a ValueError on missing, incomplete or wrong formatted data."""
     lst = data.strip().split(' ')
     if not lst:
         raise ValueError("Missing data for hub")
@@ -25,6 +28,9 @@ def read_hub_data(data: str) -> dict[str, Any]:
 
 
 def read_connection_data(data: str) -> dict[str, str]:
+    """Processes connection data from a string. Returns names of the hubs in a
+    connection and its optional capacity formated as a dictionary.
+    Raises a ValueError on missing, redundant or unknown data."""
     if not data:
         raise ValueError("Missing data for connection")
     conn = {}
@@ -44,6 +50,9 @@ def read_connection_data(data: str) -> dict[str, str]:
 
 
 def read_map(file: str) -> dict[str, Any]:
+    """Reads map data from a file path. Returns map data as a dictionary
+    compatible with pydantic BaseModel.
+    Raises ValueError on wrong formated or unrecognizedb data."""
     d: dict[str, Any] = {}
     hubs: list[dict[str, str]] = []
     conns: list[dict[str, str]] = []

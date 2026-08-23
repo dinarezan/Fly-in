@@ -2,71 +2,12 @@ from pydantic import BaseModel, Field, model_validator, ValidationError
 from pydantic import PrivateAttr
 from typing_extensions import Self
 from typing import Any, Generator
-from enum import Enum
 from .read_from_file import read_map
 from .drone_factory import Drone, DroneFactory
-from .basic_inheritance import Flyin
+from .hub import Hub, Zone
+from .connection import Connection
 import copy
 from io import TextIOWrapper
-
-
-class Zone(str, Enum):
-    normal = 'normal'
-    blocked = 'blocked'
-    restricted = 'restricted'
-    priority = 'priority'
-
-
-class Hub(BaseModel, Flyin):
-    name: str = Field(min_length=1, max_length=20)
-    x: int
-    y: int
-    color: str = Field(min_length=1, default='')
-    zone: Zone = Zone.normal
-    max_drones: int = Field(ge=1, default=1)
-    _occupied: int = PrivateAttr(default=0)
-    _neighbours: list[Any] = PrivateAttr(default=[])
-    _drones_present: list[Drone] = PrivateAttr(default=[])
-
-    @model_validator(mode='after')
-    def validate_hub_rules(self) -> Self:
-        if "-" in self.name:
-            raise ValueError("Name cannot contain hyphens ('-')")
-        return self
-
-    def occupy(self, n: int) -> None:
-        self._occupied += n
-
-    def get_capacity(self) -> int:
-        return self.max_drones - self._occupied
-
-
-class Connection(BaseModel):
-    hub1: Hub | str
-    hub2: Hub | str
-    max_link_capacity: int = Field(ge=1, default=1)
-    _occupied: int = PrivateAttr(default=0)
-    _middle_coor: tuple[float, float] = PrivateAttr(default=(0, 0))
-    _drones_present: list[Drone] = PrivateAttr(default=[])
-
-    def get_hub1(self) -> Hub:
-        assert isinstance(self.hub1, Hub), \
-            f"Hub {self.hub1} has incompatible type str"
-        return self.hub1
-
-    def get_hub2(self) -> Hub:
-        assert isinstance(self.hub2, Hub), \
-            f"Hub {self.hub2} has incompatible type str"
-        return self.hub2
-
-    def get_position(self) -> tuple[float, float]:
-        return self._middle_coor
-
-    def occupy(self, n: int) -> None:
-        self._occupied += n
-
-    def get_capacity(self) -> int:
-        return self.max_link_capacity - self._occupied
 
 
 class Map(BaseModel):

@@ -1,11 +1,19 @@
 import pygame as pg
-from .create_map import Map, Hub, Connection
+from .hub import Hub
+from .connection import Connection
+from .create_map import Map
 from .drone_factory import Drone
 from typing import Generator
 
 
 class Visualizer:
+    """Visualizer is a class capable of rendering one map of hubs,
+    connections and drones. Contains methods for scaling all the map
+    regarding size of the display."""
     def __init__(self, map: Map, screen_w: int, screen_h: int) -> None:
+        """Initializes a Visualizer class with a map object and screen
+        dimensions. Creates a copy of map attributes and scales hubs to
+        the given screen dimensions."""
         self.hubs: list[Hub] = map.copy_all_hubs()
         self.drones: list[Drone] = map.copy_all_drones()
         self.connections: list[Connection] = map.copy_all_connections()
@@ -30,7 +38,8 @@ class Visualizer:
 
     def map_to_screen(self, x: float, y: float, screen_w: int, screen_h: int,
                       padding: int = 100) -> tuple[int, int]:
-        """Converts raw map (x, y) to screen pixels using cached bounds."""
+        """Converts raw map (x, y) to screen pixels.
+        Returns a tuple (scaled_x, scaled_y)."""
         delta_x = self.max_x - self.min_x if self.max_x != self.min_x else 1
         delta_y = self.max_y - self.min_y if self.max_y != self.min_y else 1
 
@@ -42,6 +51,8 @@ class Visualizer:
 
     def scale_hubs(self, screen_w: int, screen_h: int,
                    padding: int = 100) -> None:
+        """Scales hub coordinates to the screen size in pixels and updates them
+        in connections refering to them."""
         for hub in self.hubs:
             sx, sy = self.map_to_screen(hub.x, hub.y,
                                         screen_w, screen_h, padding)
@@ -53,16 +64,20 @@ class Visualizer:
             conn.hub2 = hub_map[conn.get_hub2().name]
 
     def get_circular_image(self, file_path: str, radius: int) -> pg.Surface:
+        """Loads an image from a file_path and creates a scaled image based
+        on a required radius. Returns an image as a pygame.Surface."""
         img = pg.image.load(file_path).convert_alpha()
         scaled_img = pg.transform.scale(img, (radius * 2, radius * 2))
-        mask = pg.Surface((radius * 2, radius * 2), pg.SRCALPHA)
-        mask.fill((0, 0, 0, 0))
-        pg.draw.circle(mask, (255, 255, 255, 255), (radius, radius), radius)
-        scaled_img.blit(mask, (0, 0), special_flags=pg.BLEND_RGB_MIN)
         return scaled_img
 
     def render(self, screen: pg.Surface, background: pg.Surface,
                offset: tuple[int, int]) -> None:
+        """Renders a map with moving drones. Takes arguments from a start menu,
+        creating visuals inside an existing pygame window.
+        Calls a generator of drone movements. Interpolates drones' positions to
+        create a smooth movement lasting 1 second. When all the drones reach
+        their goal, leaves the drone state on screen and returns to the start
+        menu."""
         font = pg.font.SysFont("Georgia", 14)
         big_font = pg.font.SysFont("Georgia", 24, True)
         clock = pg.time.Clock()
@@ -141,6 +156,6 @@ class Visualizer:
 
             label = big_font.render(f"Turn count: {turn_counter}",
                                     True, 'white')
-            screen.blit(label, (self.screen_w - 200, self.screen_h - 100))
+            screen.blit(label, (self.screen_w - 250, self.screen_h - 100))
             main_display.blit(screen, offset)
             pg.display.flip()

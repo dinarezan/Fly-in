@@ -5,18 +5,27 @@ from .visualizer import Visualizer
 
 
 class StartMenu:
+    """StartMenu is a starter class that has to be initialized with the maps.
+    Contains a method start_menu() that renders a user interface."""
     def __init__(self, maps: list[dict[str, str]]) -> None:
+        """Initializes StartMenu class with a list of maps that can be
+         visualized."""
         self.maps: list[dict[str, str]] = maps
 
     def start_menu(self) -> None:
+        """Initializes a pygame window with a background and buttons,
+        each representing one map.\n
+        Initializes a Visualizer class with a chosen map."""
         pg.init()
+        screen_w, screen_h = max(pg.display.get_desktop_sizes())
+        screen_w, screen_h = screen_w - 100, screen_h - 100
 
-        screen = pg.display.set_mode((2250, 1000))
+        screen = pg.display.set_mode((screen_w, screen_h))
         pg.display.set_caption("Fly-in")
-        font = pg.font.SysFont('Georgia', 22)
+        font = pg.font.SysFont('Georgia', 20)
 
         background = pg.image.load('images/space_background.jpg').convert()
-        background = pg.transform.scale(background, (2250, 1000))
+        background = pg.transform.scale(background, (screen_w, screen_h))
 
         dim_overlay = pg.Surface(background.get_size(), pg.SRCALPHA)
         dim_overlay.fill((0, 0, 0, 90))
@@ -27,7 +36,7 @@ class StartMenu:
         background.blit(gray, (0, 0))
 
         screen.blit(background, (0, 0))
-        drone_screen = pg.Surface((1950, 1000))
+        drone_screen = pg.Surface((screen_w - 300, screen_h))
         drone_screen.blit(background, (-300, 0))
         screen.blit(drone_screen, (300, 0))
 
@@ -63,7 +72,8 @@ class StartMenu:
                         if button.collidepoint(mouse):
                             map = create_map(map_path)
                             if map:
-                                visualizer = Visualizer(map, 1950, 1000)
+                                visualizer = Visualizer(map, screen_w - 300,
+                                                        screen_h)
                                 visualizer.render(drone_screen, background,
                                                   (300, 0))
                             else:
