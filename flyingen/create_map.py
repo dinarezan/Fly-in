@@ -11,6 +11,24 @@ from io import TextIOWrapper
 
 
 class Map(BaseModel):
+    """Represent a drone network and drive its routing simulation.
+
+    A `Map` is a pydantic `BaseModel` describing a graph of `Hub` zones
+    joined by `Connection` links, together with the number of drones to
+    route from `start_hub` to `end_hub`. Several 'after' model validators
+    run automatically on instantiation to cross-check hubs and
+    connections, wire `Connection.hub1`/`hub2` string references to the
+    actual `Hub` objects, populate each hub's neighbour list, and spawn
+    `nb_drones` `Drone` instances (stored in the private `_drones`
+    attribute) at `start_hub`. Raises `ValidationError` if any of the
+    supplied data is inconsistent.
+
+    Besides validation, `Map` provides the pathfinding (`BFS_all_paths`)
+    and turn-by-turn simulation (`simulation_generator`) logic used to
+    move all drones from `start_hub` to `end_hub`, as well as helper
+    methods for taking deep copies of its hubs, connections and drones
+    (e.g. for use by the visualizer without mutating the source map).
+    """
     nb_drones: int = Field(ge=1)
     start_hub: Hub
     end_hub: Hub
@@ -20,6 +38,12 @@ class Map(BaseModel):
 
     @model_validator(mode='after')
     def validate_hub_duplicates(self) -> Self:
+        """Ensure every hub has a unique name and a unique position.
+
+        Checks `start_hub`, `end_hub`, and every hub in `hubs` against
+        each other, raising `ValueError` on the first duplicate hub name
+        or duplicate `(x, y)` coordinate pair found.
+        """
         hub_names = [hub.name for hub in self.hubs]
         hub_names.append(self.start_hub.name)
         hub_names.append(self.end_hub.name)
@@ -38,6 +62,11 @@ class Map(BaseModel):
 
     @model_validator(mode='after')
     def validate_connection_duplicates(self) -> Self:
+        """Ensure connections are well-formed and not duplicated.
+
+        Raises `ValueError` if any connection links a hub to itself, or
+        if two connections join the same unordered pair of hubs.
+        """
         sets = []
         for conn in self.connections:
             if conn.hub1 == conn.hub2:
@@ -53,6 +82,14 @@ class Map(BaseModel):
 
     @model_validator(mode='after')
     def validate_connection_hubs(self) -> Self:
+        """Resolve each connection's hub name references to `Hub` objects.
+
+        Replaces the string `hub1`/`hub2` values on every `Connection`
+        with the matching `Hub` instance from `hubs`, `start_hub` or
+        `end_hub`, and caches the connection's midpoint coordinates in
+        `_middle_coor`. Raises `ValueError` if a connection references a
+        hub name that doesn't exist in the map.
+        """
         hub_map = {hub.name: hub for hub in self.hubs}
         hub_map[self.start_hub.name] = self.start_hub
         hub_map[self.end_hub.name] = self.end_hub
@@ -74,6 +111,12 @@ class Map(BaseModel):
 
     @model_validator(mode='after')
     def _initialize_drones(self) -> Self:
+        """Spawn `nb_drones` drones at `start_hub`.
+
+        Creates the drone fleet via `DroneFactory.create_drones`, stores
+        it in the private `_drones` attribute, and marks `start_hub` as
+        occupied by all of them.
+        """
         self._drones = DroneFactory.create_drones(self.nb_drones,
                                                   self.start_hub.x,
                                                   self.start_hub.y,
@@ -84,12 +127,24 @@ class Map(BaseModel):
 
     @model_validator(mode='after')
     def max_drones_hubs(self) -> Self:
+        """Size `start_hub` and `end_hub` capacity to the drone fleet.
+
+        Overrides any `max_drones` value configured on `start_hub` and
+        `end_hub` with `nb_drones`, since both zones are exempt from the
+        normal single-occupancy/capacity rules.
+        """
         self.end_hub.max_drones = self.nb_drones
         self.start_hub.max_drones = self.nb_drones
         return self
 
     @model_validator(mode='after')
     def find_neighbours(self) -> Self:
+        """Populate each hub's `_neighbours` list from `connections`.
+
+        For every hub in the map, appends the `Hub` on the other end of
+        each connection that touches it, building the adjacency lists
+        used by `BFS_all_paths`.
+        """
         for hub in (self.hubs + [self.start_hub, self.end_hub]):
             for conn in self.connections:
                 if conn.get_hub1().name == hub.name:
@@ -101,17 +156,36 @@ class Map(BaseModel):
         return self
 
     def copy_all_hubs(self) -> list[Hub]:
+        """Return a deep copy of every hub in the map.
+
+        Includes `start_hub` and `end_hub` along with `hubs`, so the
+        caller (e.g. the visualizer) can freely mutate the result without
+        affecting the source map.
+        """
         all_hubs = self.hubs + [self.start_hub, self.end_hub]
         return copy.deepcopy(all_hubs)
 
     def copy_all_drones(self) -> list[Drone]:
+        """Return a deep copy of the map's current drone fleet."""
         return copy.deepcopy(self._drones)
 
     def copy_all_connections(self) -> list[Connection]:
+        """Return a deep copy of every connection in the map."""
         return copy.deepcopy(self.connections)
 
     def sort_priority_paths(self, ps: list[list[Hub | Connection]]) -> \
             list[list[Hub | Connection]]:
+        """Order candidate paths by length, then by priority-zone count.
+
+        Args:
+            ps: Candidate paths, each a list alternating `Hub` and
+                `Connection` objects, as produced by `BFS_all_paths`.
+
+        Returns:
+            The same paths sorted with the shortest paths first; ties are
+            broken in favour of paths that pass through more hubs whose
+            `zone` is `Zone.priority`.
+        """
 
         def check_priority_count(path: list[Hub | Connection]) -> int:
             count = sum(1 for x in path if isinstance(x, Hub) and
@@ -121,6 +195,21 @@ class Map(BaseModel):
                                             -check_priority_count(path)))
 
     def BFS_all_paths(self) -> list[list[Hub | Connection]]:
+        """Find up to 10 candidate paths from `start_hub` to `end_hub`.
+
+        Explores the hub graph breadth-first. `blocked` hubs are never
+        entered; a hub with `zone == Zone.restricted` is still reachable,
+        but the `Connection` leading into it is inserted into the path
+        as an extra element (giving it an effective extra turn to
+        cross). Hubs already present earlier in the same path are
+        skipped to avoid cycles. Search stops once 10 valid paths have
+        been found.
+
+        Returns:
+            The valid paths (each a list alternating `Hub` and
+            `Connection` objects) sorted via `sort_priority_paths`. Empty
+            if `end_hub` is unreachable.
+        """
         visited: list[list[Hub | Connection]] = []
         visited.append([self.start_hub])
         path: list[Hub | Connection] = []
@@ -171,6 +260,29 @@ class Map(BaseModel):
         return valid_paths
 
     def simulation_generator(self) -> Generator[list[Drone], None, None]:
+        """Advance the simulation one committed turn at a time.
+
+        Computes candidate paths via `BFS_all_paths`, then repeatedly
+        attempts to move drones one step along their path each turn,
+        processing every path from its far end back towards
+        `start_hub` so that capacity freed further along a path is
+        available to drones behind it within the same turn. Movement
+        into a hub or connection is limited by the smaller of the
+        destination's remaining capacity and the relevant connection's
+        `max_link_capacity`.
+
+        If, after a tentative turn, any drone that was already mid-
+        connection made no progress (a deadlock), the turn is rolled
+        back to the last committed state, that drone is frozen for the
+        retry, and the turn is attempted again so other drones can use
+        the space it was blocking. Each turn that commits without a
+        stuck drone is written to `output.txt`.
+
+        Yields:
+            The full list of drones after each committed turn, until
+            every drone has reached `end_hub`. Yields nothing if no
+            valid path exists.
+        """
 
         def get_connection_capacity(h1: Hub, h2: Hub) -> int:
             for c in self.connections:
@@ -203,14 +315,6 @@ class Map(BaseModel):
                 s = s + f"{drone.id}-{drone.current_hub} "
             fd.write(f"{s}\n")
             print(s)
-
-        paths = self.BFS_all_paths()
-        if not paths:
-            print("No valid path from start to end is found.")
-            return
-
-        max_len = max(len(path) for path in paths)
-        all_hubs = self.hubs + [self.start_hub, self.end_hub]
 
         def snapshot_state() -> dict[str, dict[int | str, Any]]:
             return {
@@ -266,10 +370,13 @@ class Map(BaseModel):
                     send_drone(drone, previous_hub, hub)
                     j += 1
 
-        # history[i] = full state snapshot after i committed turns
-        # (history[0] = initial state).
-        # frozen_ids = drone ids forced to skip movement for
-        # exactly the NEXT simulated turn.
+        paths = self.BFS_all_paths()
+        if not paths:
+            print("No valid path from start to end is found.")
+            return
+
+        max_len = max(len(path) for path in paths)
+        all_hubs = self.hubs + [self.start_hub, self.end_hub]
         history = [snapshot_state()]
         frozen_ids: set[str] = set()
 
@@ -320,10 +427,17 @@ class Map(BaseModel):
 
 
 def create_map(file: str) -> Map | None:
-    """
-    Reads from a file given as an argument and returns fully validated
-    dictionary of drone network parameters.\n
-    On error returns None.
+    """Parse and validate a map file into a `Map` instance.
+
+    Reads the map data from `file` via `read_map`, then constructs and
+    validates a `Map` from it. On failure, prints a description of the
+    validation or parsing error instead of raising.
+
+    Args:
+        file: Path to the map's `.txt` configuration file.
+
+    Returns:
+        The validated `Map`, or `None` if reading or validation failed.
     """
     try:
         data = read_map(file)

@@ -6,6 +6,8 @@ from typing_extensions import Self
 
 
 class Zone(str, Enum):
+    """string Enumeration of 4 Zone types: normal, blocked,
+    restricted and priority."""
     normal = 'normal'
     blocked = 'blocked'
     restricted = 'restricted'
@@ -13,6 +15,10 @@ class Zone(str, Enum):
 
 
 class Hub(BaseModel):
+    """Hub class containing its name, x, y, color, zone and max_drone
+    limitation. Initialized with pydantic BaseModel validation. Raises
+    ValueError if any of the arguments passed don't satisfy after validation.
+    """
     name: str = Field(min_length=1, max_length=20)
     x: int
     y: int
@@ -25,6 +31,8 @@ class Hub(BaseModel):
 
     @model_validator(mode='after')
     def validate_hub_rules(self) -> Self:
+        """'after' model validator raises ValueError if a hub name contains
+        hypens '-'."""
         if "-" in self.name:
             raise ValueError("Name cannot contain hyphens ('-')")
         return self
@@ -39,7 +47,9 @@ class Hub(BaseModel):
         return (self.x, self.y)
 
     def occupy(self, n: int) -> None:
+        """Increases hub's occupation for *n*."""
         self._occupied += n
 
     def get_capacity(self) -> int:
+        """Returns number of drones that a hub can accept."""
         return self.max_drones - self._occupied
