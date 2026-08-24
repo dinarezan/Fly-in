@@ -1,7 +1,7 @@
 from pydantic import BaseModel, Field, model_validator, ValidationError
 from pydantic import PrivateAttr
 from typing_extensions import Self
-from typing import Any, Generator
+from typing import Generator
 from .read_from_file import read_map
 from .drone_factory import Drone, DroneFactory
 from .hub import Hub, Zone
@@ -294,7 +294,8 @@ class Map(BaseModel):
             return 0
 
         def send_drone(drone: Drone, previous_hub: Hub | Connection,
-                       hub: Hub | Connection) -> None:
+                       hub: Hub | Connection, next_hub: Hub | Connection)\
+                -> None:
             next_x, next_y = hub.get_position()
             drone.set_next_position(next_x, next_y)
             if isinstance(hub, Hub):
@@ -306,6 +307,8 @@ class Map(BaseModel):
             hub._drones_present.append(drone)
             hub.occupy(1)
             previous_hub.occupy(-1)
+            if isinstance(next_hub, Hub) and next_hub.zone == Zone.restricted:
+                next_hub.reserve(1)
 
         def single_turn_output(fd: TextIOWrapper) -> None:
             s = ""
@@ -316,38 +319,9 @@ class Map(BaseModel):
             fd.write(f"{s}\n")
             print(s)
 
-        def snapshot_state() -> dict[str, dict[int | str, Any]]:
-            return {
-                'hubs': {id(h): (h._occupied, list(h._drones_present))
-                         for h in all_hubs},
-                'conns': {id(c): (c._occupied, list(c._drones_present))
-                          for c in self.connections},
-                'drones': {d.id: (d.x, d.y, d.next_x, d.next_y, d.current_hub,
-                                  d.moved) for d in self._drones}
-            }
-
-        def restore_state(snap: dict[str, dict[int | str, Any]]) -> None:
-            for h in all_hubs:
-                occupied, present = snap['hubs'][id(h)]
-                h._occupied = occupied
-                h._drones_present = list(present)
-            for c in self.connections:
-                occupied, present = snap['conns'][id(c)]
-                c._occupied = occupied
-                c._drones_present = list(present)
-            for d in self._drones:
-                x, y, next_x, next_y, hub_name, moved = snap['drones'][d.id]
-                d.x, d.y, d.next_x, d.next_y, d.current_hub, d.moved = \
-                    x, y, next_x, next_y, hub_name, moved
-
-        def set_drone_state(snap: dict[str, Any]) -> None:
-            for d in self._drones:
-                x, y, next_x, next_y, hub_name, moved = snap['drones'][d.id]
-                d.x, d.y, d.next_x, d.next_y, d.current_hub, d.moved = \
-                    x, y, next_x, next_y, hub_name, moved
-
-        def process_hub(previous_hub: Hub | Connection, hub: Hub | Connection,
-                        next_hub: Hub | Connection) -> None:
+        def get_flow(previous_hub: Hub | Connection, hub: Hub | Connection,
+                     next_hub: Hub | Connection) -> int:
+            flow = 0
             if previous_hub._occupied > 0 and hub.get_capacity() > 0:
                 if isinstance(hub, Hub) and isinstance(previous_hub, Hub):
                     flow = min(hub.get_capacity(),
@@ -355,40 +329,45 @@ class Map(BaseModel):
                 elif isinstance(previous_hub, Connection):
                     flow = hub.get_capacity()
                 elif isinstance(hub, Connection) and isinstance(next_hub, Hub):
-                    flow = min(hub.get_capacity(),
-                               get_connection_capacity(previous_hub, next_hub))
+                    if next_hub._reserved > 0:
+                        flow = min(hub.get_capacity(), next_hub.get_capacity())
+                    else:
+                        flow = hub.get_capacity()
                 else:
-                    return
-                j = 0
-                k = 0
-                while j < flow and k < len(previous_hub._drones_present):
-                    drone = previous_hub._drones_present[k]
-                    if drone.id in frozen_ids or drone.moved is True:
-                        k += 1
-                        continue
-                    previous_hub._drones_present.pop(k)
-                    send_drone(drone, previous_hub, hub)
-                    j += 1
+                    return flow
+            return flow
+
+        def process_hub(previous_hub: Hub | Connection, hub: Hub | Connection,
+                        next_hub: Hub | Connection) -> None:
+            flow = get_flow(previous_hub, hub, next_hub)
+            j = 0
+            k = 0
+            while j < flow and k < len(previous_hub._drones_present):
+                drone = previous_hub._drones_present[k]
+                if drone.moved is True:
+                    k += 1
+                    continue
+                previous_hub._drones_present.pop(k)
+                send_drone(drone, previous_hub, hub, next_hub)
+                flow = get_flow(previous_hub, hub, next_hub)
+                j += 1
 
         paths = self.BFS_all_paths()
         if not paths:
             print("No valid path from start to end is found.")
             return
-
         max_len = max(len(path) for path in paths)
-        all_hubs = self.hubs + [self.start_hub, self.end_hub]
-        history = [snapshot_state()]
-        frozen_ids: set[str] = set()
-
+        out = open("output.txt", 'w')
         while self.end_hub._occupied < self.nb_drones:
             for drone in self._drones:
                 next_x, next_y = drone.get_next_position()
                 drone.set_position(next_x, next_y)
                 drone.moved = False
-
             # Backward tracking for all the hubs which share
             # the same index on a individual path
             for depth in range(1, max_len):
+                for h in self.hubs:
+                    h._reserved = 0
                 for path in paths:
                     idx = max_len - depth
                     if idx >= len(path):
@@ -399,28 +378,6 @@ class Map(BaseModel):
                         path[idx + 1] if idx < len(path) - 1 else self.end_hub
                     process_hub(previous_hub, hub, next_hub)
 
-            # a drone is "stuck" if it was already on a connection at the
-            # start of this turn and made no further progress this turn
-            stuck = []
-            for drone in self._drones:
-                if drone.id in frozen_ids:
-                    continue
-                if drone.get_current_hub().find('-') != -1 and \
-                   drone.get_position() == drone.get_next_position():
-                    stuck.append(drone.id)
-
-            if not stuck:
-                frozen_ids = set()
-                history.append(snapshot_state())
-            else:
-                if len(history) > 1:
-                    history.pop()
-                restore_state(history[-1])
-                frozen_ids = set(stuck)
-
-        out = open("output.txt", 'w')
-        for snap in history[1:]:
-            set_drone_state(snap)
             single_turn_output(out)
             yield self._drones
         out.close()

@@ -26,6 +26,7 @@ class Hub(BaseModel):
     zone: Zone = Zone.normal
     max_drones: int = Field(ge=1, default=1)
     _occupied: int = PrivateAttr(default=0)
+    _reserved: int = PrivateAttr(default=0)
     _neighbours: list[Any] = PrivateAttr(default=[])
     _drones_present: list[Drone] = PrivateAttr(default=[])
 
@@ -50,6 +51,9 @@ class Hub(BaseModel):
         """Increases hub's occupation for *n*."""
         self._occupied += n
 
+    def reserve(self, n: int) -> None:
+        self._reserved += n
+
     def get_capacity(self) -> int:
         """Returns number of drones that a hub can accept."""
-        return self.max_drones - self._occupied
+        return self.max_drones - self._occupied - self._reserved
