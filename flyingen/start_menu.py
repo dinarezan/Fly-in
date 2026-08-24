@@ -17,8 +17,8 @@ class StartMenu:
         each representing one map.\n
         Initializes a Visualizer class with a chosen map."""
         pg.init()
-        screen_w, screen_h = max(pg.display.get_desktop_sizes())
-        screen_w, screen_h = screen_w - 100, screen_h - 100
+
+        screen_w, screen_h = 1920, 980
 
         screen = pg.display.set_mode((screen_w, screen_h))
         pg.display.set_caption("Fly-in")
